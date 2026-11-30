@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HIIT">
+<title>HIIT Timer</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --card: #151a24;
+    --line: #252b3a;
+    --text: #f4f6fb;
+    --muted: #8a93a6;
+    --prep: #e8890c;
+    --work: #f0413c;
+    --rest: #1f7ae0;
+    --done: #16a34a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background-color: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background-color .45s ease;
+  }
+  body[data-phase] { background-image: linear-gradient(165deg, rgba(255,255,255,.14), rgba(0,0,0,.22)); }
+  body[data-phase="prep"] { background-color: var(--prep); }
+  body[data-phase="work"] { background-color: var(--work); }
+  body[data-phase="rest"] { background-color: var(--rest); }
+  body[data-phase="done"] { background-color: var(--done); }
+
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  .screen {
+    width: 100%;
+    max-width: 480px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 24px);
+  }
+  .hidden { display: none !important; }
+
+  /* ---------- Setup ---------- */
+  .brand { margin-bottom: 28px; }
+  .brand h1 { font-size: 34px; font-weight: 800; letter-spacing: -.02em; }
+  .brand h1 span { color: var(--work); }
+  .brand p { color: var(--muted); margin-top: 4px; font-size: 15px; }
+
+  .fields { display: flex; flex-direction: column; gap: 12px; }
+  .field {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: 16px 16px 16px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .field .label { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .dot.work { background: var(--work); }
+  .dot.rest { background: var(--rest); }
+  .dot.rounds { background: var(--text); }
+
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stepper button {
+    width: 44px; height: 44px;
+    border-radius: 14px;
+    background: #222838;
+    font-size: 24px;
+    line-height: 1;
+  }
+  .stepper button:active { background: #2e3547; transform: scale(.96); }
+  .stepper .val { display: flex; align-items: baseline; justify-content: center; width: 84px; }
+  .stepper input {
+    width: 56px;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font: inherit;
+    font-size: 30px;
+    font-weight: 700;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
+    appearance: textfield;
+    outline: none;
+  }
+  .stepper input::-webkit-outer-spin-button,
+  .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .stepper .unit { color: var(--muted); font-size: 14px; margin-left: 3px; width: 18px; }
+
+  .summary {
+    margin: 24px 4px 0;
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .summary b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+  .spacer { flex: 1; }
+
+  .primary {
+    width: 100%;
+    height: 64px;
+    border-radius: 20px;
+    background: var(--work);
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: .1em;
+    box-shadow: 0 10px 30px rgba(240, 65, 60, .35);
+  }
+  .primary:active { transform: scale(.98); }
+  .secondary {
+    width: 100%;
+    height: 56px;
+    border-radius: 18px;
+    background: rgba(255,255,255,.18);
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  /* ---------- Run ---------- */
+  .top { display: flex; justify-content: space-between; align-items: baseline; font-weight: 600; }
+  .top .round { font-size: 20px; }
+  .top .total { font-size: 17px; opacity: .85; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: rgba(0,0,0,.2); border-radius: 3px; margin-top: 12px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 3px; }
+
+  .dial { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+  .dial svg { width: min(86vw, 52vh, 400px); height: auto; transform: rotate(-90deg); }
+  .dial circle { fill: none; stroke-width: 10; }
+  .dial .track { stroke: rgba(0,0,0,.18); }
+  .dial .prog { stroke: #fff; stroke-linecap: round; transition: stroke-dashoffset .1s linear; }
+  .center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .phase { font-size: 26px; font-weight: 700; letter-spacing: .3em; margin-right: -.3em; }
+  .count {
+    font-size: min(36vw, 22vh, 190px);
+    font-weight: 800;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.03em;
+    margin: 4px 0;
+  }
+  .count.long { font-size: min(22vw, 14vh, 120px); }
+  .next { font-size: 15px; opacity: .85; min-height: 1.2em; }
+
+  .controls { display: flex; align-items: center; justify-content: space-between; padding: 0 12px; }
+  .ctl {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    background: rgba(0,0,0,.2);
+    display: grid; place-items: center;
+  }
+  .ctl.big { width: 88px; height: 88px; background: #fff; color: #111; }
+  .ctl:active { transform: scale(.94); }
+  .ctl svg { width: 26px; height: 26px; fill: currentColor; }
+  .ctl.big svg { width: 36px; height: 36px; }
+
+  body.paused .dial, body.paused .next { opacity: .45; }
+  .paused-tag {
+    position: absolute; bottom: 4%;
+    padding: 6px 14px; border-radius: 99px;
+    background: rgba(0,0,0,.3);
+    font-size: 15px; font-weight: 600; letter-spacing: .2em;
+    display: none;
+  }
+  body.paused .paused-tag { display: block; }
+
+  /* ---------- Done ---------- */
+  #done { align-items: center; justify-content: center; text-align: center; gap: 10px; }
+  #done .check { width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,.2); display: grid; place-items: center; margin-bottom: 12px; }
+  #done .check svg { width: 64px; height: 64px; fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  #done h2 { font-size: 40px; font-weight: 800; }
+  #done p { font-size: 18px; opacity: .9; font-variant-numeric: tabular-nums; }
+  #done .actions { width: 100%; display: flex; flex-direction: column; gap: 12px; margin-top: 40px; }
+  #done .primary { background: #fff; color: var(--done); box-shadow: none; }
+</style>
+</head>
+<body>
+
+<!-- Setup -->
+<section id="setup" class="screen">
+  <div class="brand">
+    <h1>HIIT <span>Timer</span></h1>
+    <p>間歇訓練計時器</p>
+  </div>
+
+  <div class="fields">
+    <div class="field" data-key="work">
+      <div class="label"><i class="dot work"></i>運動</div>
+      <div class="stepper">
+        <button data-d="-5" aria-label="減少">−</button>
+        <div class="val"><input id="work" type="number" inputmode="numeric"><span class="unit">秒</span></div>
+        <button data-d="5" aria-label="增加">+</button>
+      </div>
+    </div>
+    <div class="field" data-key="rest">
+      <div class="label"><i class="dot rest"></i>休息</div>
+      <div class="stepper">
+        <button data-d="-5" aria-label="減少">−</button>
+        <div class="val"><input id="rest" type="number" inputmode="numeric"><span class="unit">秒</span></div>
+        <button data-d="5" aria-label="增加">+</button>
+      </div>
+    </div>
+    <div class="field" data-key="rounds">
+      <div class="label"><i class="dot rounds"></i>組數</div>
+      <div class="stepper">
+        <button data-d="-1" aria-label="減少">−</button>
+        <div class="val"><input id="rounds" type="number" inputmode="numeric"><span class="unit">組</span></div>
+        <button data-d="1" aria-label="增加">+</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary"><span>總時間（含 3 秒準備）</span><b id="total">0:00</b></div>
+  <div class="spacer"></div>
+  <button id="start" class="primary">開始</button>
+</section>
+
+<!-- Run -->
+<section id="run" class="screen hidden">
+  <div class="top">
+    <div class="round" id="roundLabel"></div>
+    <div class="total" id="remainTotal"></div>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+
+  <div class="dial">
+    <svg viewBox="0 0 200 200">
+      <circle class="track" cx="100" cy="100" r="90"/>
+      <circle class="prog" id="ring" cx="100" cy="100" r="90"/>
+    </svg>
+    <div class="center">
+      <div class="phase" id="phase"></div>
+      <div class="count" id="count"></div>
+      <div class="next" id="next"></div>
+    </div>
+    <div class="paused-tag">已暫停</div>
+  </div>
+
+  <div class="controls">
+    <button class="ctl" id="stop" aria-label="結束">
+      <svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
+    </button>
+    <button class="ctl big" id="pause" aria-label="暫停">
+      <svg viewBox="0 0 24 24" id="pauseIcon"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+    </button>
+    <button class="ctl" id="skip" aria-label="跳過">
+      <svg viewBox="0 0 24 24"><path d="M5 5l9 7-9 7zM16 5h3v14h-3z"/></svg>
+    </button>
+  </div>
+</section>
+
+<!-- Done -->
+<section id="done" class="screen hidden">
+  <div class="check"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <h2>完成！</h2>
+  <p id="doneSummary"></p>
+  <div class="actions">
+    <button id="again" class="primary">再來一次</button>
+    <button id="back" class="secondary">返回設定</button>
+  </div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const PREP = 3;
+const LABEL = { prep: '準備', work: '運動', rest: '休息' };
+const LIMITS = { work: [1, 3600], rest: [0, 3600], rounds: [1, 99] };
+const THEME = { prep: '#e8890c', work: '#f0413c', rest: '#1f7ae0', done: '#16a34a' };
+const RING_C = 2 * Math.PI * 90;
+
+/* ---------- Settings ---------- */
+const cfg = Object.assign({ work: 30, rest: 10, rounds: 10 }, JSON.parse(localStorage.getItem('hiit-cfg') || '{}'));
+
+function clamp(key, v) {
+  const [lo, hi] = LIMITS[key];
+  v = Math.round(Number(v));
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : cfg[key];
+}
+function saveCfg() {
+  localStorage.setItem('hiit-cfg', JSON.stringify(cfg));
+  $('total').textContent = fmt(buildPlan().reduce((s, seg) => s + seg.dur, 0));
+}
+for (const key of Object.keys(LIMITS)) {
+  const input = $(key);
+  input.value = cfg[key];
+  input.addEventListener('input', () => { if (input.value !== '') { cfg[key] = clamp(key, input.value); saveCfg(); } });
+  input.addEventListener('change', () => { input.value = cfg[key]; });
+  input.addEventListener('focus', () => input.select());
+}
+document.querySelectorAll('.stepper button').forEach(btn => btn.addEventListener('click', () => {
+  const key = btn.closest('.field').dataset.key;
+  cfg[key] = clamp(key, cfg[key] + Number(btn.dataset.d));
+  $(key).value = cfg[key];
+  saveCfg();
+}));
+
+function fmt(sec) {
+  sec = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+// The last round ends on work: no trailing rest.
+function buildPlan() {
+  const plan = [{ type: 'prep', dur: PREP, round: 1 }];
+  for (let r = 1; r <= cfg.rounds; r++) {
+    plan.push({ type: 'work', dur: cfg.work, round: r });
+    if (cfg.rest > 0 && r < cfg.rounds) plan.push({ type: 'rest', dur: cfg.rest, round: r });
+  }
+  return plan;
+}
+
+/* ---------- Sound ---------- */
+let audio;
+function unlockAudio() {
+  audio ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state !== 'running') audio.resume();
+  // iOS only unmutes Web Audio after a sound starts inside a user gesture.
+  const src = audio.createBufferSource();
+  src.buffer = audio.createBuffer(1, 1, 22050);
+  src.connect(audio.destination);
+  src.start(0);
+}
+function tone(freq, dur, when = 0, vol = 0.5, type = 'sine') {
+  const t = audio.currentTime + when;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.05);
+}
+const SFX = {
+  tick() { tone(880, 0.15, 0, 0.5); navigator.vibrate?.(60); },
+  work() { tone(1175, 0.18, 0, 0.6, 'triangle'); tone(1568, 0.55, 0.18, 0.6, 'triangle'); navigator.vibrate?.([200, 80, 200]); },
+  rest() { tone(784, 0.22, 0, 0.6, 'triangle'); tone(523, 0.5, 0.22, 0.6, 'triangle'); navigator.vibrate?.(400); },
+  done() { [523, 659, 784, 1047].forEach((f, i) => tone(f, i === 3 ? 0.8 : 0.2, i * 0.16, 0.6, 'triangle')); navigator.vibrate?.([150, 80, 150, 80, 400]); },
+};
+
+/* ---------- Wake lock ---------- */
+let wakeLock = null;
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* unsupported or denied */ }
+}
+function releaseAwake() { wakeLock?.release(); wakeLock = null; }
+
+/* ---------- Timer engine ---------- */
+let plan, idx, segStart, pausedAt, shownSec, timer;
+
+function show(id) {
+  for (const s of ['setup', 'run', 'done']) $(s).classList.toggle('hidden', s !== id);
+}
+function setPhase(phase) {
+  if (phase) document.body.dataset.phase = phase;
+  else delete document.body.dataset.phase;
+  document.querySelector('meta[name="theme-color"]').content = THEME[phase] || '#0b0d12';
+}
+
+function start() {
+  unlockAudio();
+  plan = buildPlan();
+  idx = 0;
+  segStart = Date.now();
+  pausedAt = null;
+  document.body.classList.remove('paused');
+  setPauseIcon(false);
+  show('run');
+  enterSeg();
+  keepAwake();
+  clearInterval(timer);
+  timer = setInterval(tick, 50);
+}
+
+function enterSeg() {
+  const seg = plan[idx];
+  setPhase(seg.type);
+  shownSec = seg.dur;
+  if (seg.type === 'prep') SFX.tick();
+  else SFX[seg.type]();
+  $('phase').textContent = LABEL[seg.type];
+  $('roundLabel').textContent = `第 ${seg.round} / ${cfg.rounds} 組`;
+  const nxt = plan[idx + 1];
+  $('next').textContent = !nxt ? '最後一組，衝！' : `下一個：${LABEL[nxt.type]} ${nxt.dur} 秒`;
+  render(seg.dur);
+}
+
+function tick() {
+  if (pausedAt !== null) return;
+  const now = Date.now();
+  let advanced = false;
+  // Catch up on every segment that ended while the page was throttled or asleep.
+  while (now - segStart >= plan[idx].dur * 1000) {
+    segStart += plan[idx].dur * 1000;
+    idx++;
+    advanced = true;
+    if (idx >= plan.length) return finish();
+  }
+  if (advanced) enterSeg();
+  const remain = plan[idx].dur - (now - segStart) / 1000;
+  const sec = Math.ceil(remain);
+  if (sec !== shownSec) {
+    shownSec = sec;
+    if (sec <= 3) SFX.tick();
+  }
+  render(remain);
+}
+
+function render(remain) {
+  const seg = plan[idx];
+  const sec = Math.ceil(remain);
+  const text = sec >= 60 ? fmt(sec) : String(sec);
+  const count = $('count');
+  count.textContent = text;
+  count.classList.toggle('long', text.length > 2);
+  $('ring').style.strokeDasharray = RING_C;
+  $('ring').style.strokeDashoffset = RING_C * (1 - remain / seg.dur);
+
+  const total = plan.reduce((s, x) => s + x.dur, 0);
+  const left = remain + plan.slice(idx + 1).reduce((s, x) => s + x.dur, 0);
+  $('remainTotal').textContent = `剩餘 ${fmt(left)}`;
+  $('bar').style.width = `${(1 - left / total) * 100}%`;
+}
+
+function finish() {
+  clearInterval(timer);
+  releaseAwake();
+  SFX.done();
+  setPhase('done');
+  $('doneSummary').textContent = `${cfg.rounds} 組 · ${fmt(plan.reduce((s, x) => s + x.dur, 0))}`;
+  show('done');
+}
+
+function setPauseIcon(paused) {
+  $('pauseIcon').innerHTML = paused
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/>';
+  $('pause').setAttribute('aria-label', paused ? '繼續' : '暫停');
+}
+
+function togglePause() {
+  unlockAudio();
+  if (pausedAt === null) {
+    pausedAt = Date.now();
+    releaseAwake();
+  } else {
+    segStart += Date.now() - pausedAt;
+    pausedAt = null;
+    keepAwake();
+  }
+  document.body.classList.toggle('paused', pausedAt !== null);
+  setPauseIcon(pausedAt !== null);
+}
+
+function skip() {
+  idx++;
+  if (idx >= plan.length) return finish();
+  segStart = Date.now();
+  if (pausedAt !== null) pausedAt = segStart;
+  enterSeg();
+}
+
+function stop() {
+  if (!confirm('確定要結束這次訓練？')) return;
+  backToSetup();
+}
+
+function backToSetup() {
+  clearInterval(timer);
+  releaseAwake();
+  document.body.classList.remove('paused');
+  setPhase(null);
+  show('setup');
+}
+
+$('start').addEventListener('click', start);
+$('again').addEventListener('click', start);
+$('back').addEventListener('click', backToSetup);
+$('pause').addEventListener('click', togglePause);
+$('skip').addEventListener('click', skip);
+$('stop').addEventListener('click', stop);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('run').classList.contains('hidden') && pausedAt === null) {
+    keepAwake();
+    tick();
+  }
+});
+
+saveCfg();
+</script>
+</body>
+</html>
